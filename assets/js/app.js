@@ -18,7 +18,7 @@ import { identifyIfcServices, ifcServiceInventory, serviceItems, serviceSalvage 
 import { concreteCutCandidates } from "./concrete-cut.js?v=equipment-compare-20261123";
 import { concreteCutControls, concreteCutInput, cutProjectFields } from "./cut-controls.js?v=concrete-cut-20261123";
 import { uploadedPlanCase, validationPlan } from "./ifc-plan-links.js?v=ifc-plan-alternatives-20261207";
-import { environmentalPlan, environmentalPlanDeltas, ENVIRONMENTAL_PLAN_DEFAULT_MAX_EXTRA_PCT, ENVIRONMENTAL_PLAN_MIN_CO2, ENVIRONMENTAL_PLAN_RECOVERY_RETENTION } from "./environmental-plan.js?v=abatement-efficiency-20261207";
+import { environmentalPlan, environmentalPlanDeltas, ENVIRONMENTAL_PLAN_MIN_CO2 } from "./environmental-plan.js?v=partial-budget-20261213";
 import { environmentalValue } from "./environmental-value.js?v=constrained-recovery-20261207";
 import { checkEnvironmentalPlan } from "./environmental-check.js?v=ifc-assigned-input-20261207";
 import { searchFloorPlans } from "./floor-plan-search.js?v=ifc-assigned-input-20261207";
@@ -29,7 +29,7 @@ import { limitedIfcResults } from "./limited-ifc-results.js?v=ifc-assigned-input
 import { ifcScenarioView } from "./ifc-scenario-view.js?v=svg-text-20261210";
 import { applyIfcInputBasis } from "./ifc-input-basis.js?v=ifc-assigned-input-20261207";
 import { assignedStructureGroup, priceAssignedPlan } from "./ifc-assigned-plan.js?v=ifc-assigned-input-20261207";
-import { WINDOW_ASSUMPTION, frameMaterials, frameFields, disposalFields, concreteCutModes, basementCapOwners, heightSources, concreteCutFields, workScheduleFields, workKey, workFields, separationLaborFields, concreteCaseFor, caseFields, defaultSiteInputs, usesBasement, officeRecoveryEnabled as officeRecoveryEnabledFor, projectInputs, normalizeManualPlan, priceManualPlan, addFloorOptions, recommendationKey, derive as deriveState } from "./pipeline.js?v=svg-text-20261210";
+import { WINDOW_ASSUMPTION, frameMaterials, frameFields, disposalFields, concreteCutModes, basementCapOwners, heightSources, concreteCutFields, workScheduleFields, workKey, workFields, separationLaborFields, concreteCaseFor, caseFields, defaultSiteInputs, usesBasement, officeRecoveryEnabled as officeRecoveryEnabledFor, projectInputs, normalizeManualPlan, priceManualPlan, addFloorOptions, recommendationKey, derive as deriveState } from "./pipeline.js?v=partial-budget-20261213";
 import { openPdf, renderPage, readDrawings, layoutSvg, MAX_DRAWING_PAGES } from "./drawing-ai.js?v=drawing-20261209";
 import { planDocument, equipmentRows, fallbackSequence } from "./demolition-plan.js?v=plan-doc-a1-20261212";
 import { targetOf, similarCases, planDigest, candidateRows, buildingSummary, checklist, fallbackReport, runAgent, mdToHtml, TOOL_LABEL, PROVIDERS, aiProgress } from "./ai-agent.js?v=plans12-20261210";
@@ -38,7 +38,7 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const json = async (f) => (await fetch(`assets/data/${f}`)).json();
 const [rates, paper, validationDoc, kalisCases, aiConfig] = await Promise.all([
-  json("rates.json?v=haul-c2-20261209"), json("paper2023_case.json"), json("plan-validation.json?v=plans12-20261210"),
+  json("rates.json?v=partial-budget-20261213"), json("paper2023_case.json"), json("plan-validation.json?v=plans12-20261210"),
   json("plans/kalis/index.json?v=scope-report-20261123").then(d => d.items ?? []).catch(() => []),
   json("ai-config.json?v=ai-endpoint-20261209").catch(() => ({})),
 ]);
@@ -108,7 +108,7 @@ const SCENARIO_METHODS = ["crush", "cut", "mech"];
 const state = {
   tab: "model", objective: "cost", source: null, fileName: "", model: null, elements: [], overrides: {},
   manualPlan: null, manualGroup: "slab", manualFloor: "", resultFocus: "manual", impactFocus: "cost", impactCarbonFrame: "pct", scenarioFloor: "", scenarioMethod: "", reportUsesManual: false,
-  environmentalBudgetPct: ENVIRONMENTAL_PLAN_DEFAULT_MAX_EXTRA_PCT,
+  environmentalBudgetPct: 1,
   insightCarbonPrice: defaultCarbonPrice,
   area: saved.area || 2400, floors: saved.floors || 5, usage: saved.usage || "공동주택", supplement: false,
   site: saved.site in SITES ? saved.site : "normal", labor: saved.labor in LABOR_METHODS ? saved.labor : "paper",
@@ -1474,11 +1474,12 @@ function methodsTab(d) {
 }
 
 const RESULT_OPTIONS = { manual: "내가 고른 공법", ai: "AI 추천 공법",
-  cost: OBJECTIVES.cost, recovery: OBJECTIVES.recovery };
+  cost: OBJECTIVES.cost, recovery: "예산 내 회수량 최대" };
 
 function resultOption(d, key) {
   if (key === "ai") return aiPickOption(d);
-  return key === "environmental" ? d.environmental?.option : d.recommendations[key];
+  if (key === "recovery" || key === "environmental") return d.environmental?.option;
+  return d.recommendations[key];
 }
 
 function comparisonScenarios(d) {
@@ -1544,11 +1545,11 @@ function environmentalAssessment(d) {
 }
 
 function environmentalStatus(evaluation) {
-  if (["no_reference", "unpriced_reference"].includes(evaluation.reason)) return "순비용 최소안의 비용·공기를 확인해야 추가 비용 상한을 적용할 수 있습니다.";
+  if (["no_reference", "unpriced_reference"].includes(evaluation.reason)) return "일괄 압쇄안의 비용·공기를 확인해야 추가 비용 상한을 적용할 수 있습니다.";
   if (evaluation.reason === "unpriced_candidates") return "탄소를 줄이는 후보의 절단·인양비, 처리비 또는 작업일을 확인해야 합니다.";
-  if (evaluation.reason === "over_budget") return "순탄소를 줄이고 회수율을 유지하는 조합의 추가 비용이 현재 상한을 넘습니다.";
-  if (evaluation.reason === "no_recovery_preserving") return "순탄소를 줄이면서 순비용 최소안의 회수율을 유지하는 조합을 찾지 못했습니다.";
-  return `순비용 최소안보다 순탄소가 ${num(ENVIRONMENTAL_PLAN_MIN_CO2, 2)}tCO₂ 이상 낮은 비교 가능한 조합을 찾지 못했습니다.`;
+  if (evaluation.reason === "over_budget") return "순탄소를 줄이고 회수량을 늘리는 조합의 추가 비용이 현재 상한을 넘습니다.";
+  if (evaluation.reason === "no_recovery_preserving") return "순탄소를 줄이면서 일괄 압쇄안보다 더 많이 회수하는 조합을 찾지 못했습니다.";
+  return `일괄 압쇄안보다 순탄소가 ${num(ENVIRONMENTAL_PLAN_MIN_CO2, 2)}tCO₂ 이상 낮은 비교 가능한 조합을 찾지 못했습니다.`;
 }
 
 function floorSearchNote(search) {
@@ -1577,16 +1578,14 @@ function floorPlanDetails(segments, plan, open) {
 }
 
 function environmentalBasis(d, assessment) {
-  const { option, reference, maxExtraPct, maxExtraWon, affordableCount, eligibleCount, nearest,
-    maxRecoveryGainPp, requiredRecoveryGainPp, recoveryRetainedPct } = d.environmental;
+  const { option, reference, maxExtraPct, maxExtraWon, affordableCount, nearest } = d.environmental;
   const stageC = option && option.result.carbon.emitted - reference.result.carbon.emitted;
   const stageD = option && option.result.carbon.creditTotal - reference.result.carbon.creditTotal;
   return `<details class="result-review environmental-basis"><summary>환경·회수 절충안의 선정 기준과 조건 검증</summary>
     <p>층별 추천은 압쇄·절단을 비교합니다. 기계·특수와 전도는 참고 공법이며, 발파는 현장 조건을 충족할 때 건물 전체 후보로 비교합니다.</p>
-    <p>순비용 최소안보다 순탄소가 ${num(ENVIRONMENTAL_PLAN_MIN_CO2, 2)}tCO₂ 이상 줄고, 회수율을 유지하며, 추가 비용 상한을 지키는 후보를 비교합니다. 이 후보들이 달성할 수 있는 최대 회수율 개선 폭의 ${num(ENVIRONMENTAL_PLAN_RECOVERY_RETENTION * 100)}% 이상을 확보한 조합 중 감축 1t당 추가 순비용이 가장 낮은 안을 고릅니다.</p>
-    <p>추가 비용 상한은 기준 순비용 규모의 ${num(maxExtraPct, 2)}%${maxExtraWon == null ? "" : ` (${num(maxExtraWon)}원)`}입니다.${option ? ` 탄소·회수율·비용 조건을 충족한 ${num(affordableCount)}개 조합 중 ${num(eligibleCount)}개가 개선 폭 기준을 충족했습니다.` : ""}</p>
-    ${option && recoveryRetainedPct != null ? `<p>예산 내 최대 회수율 개선 폭은 ${num(maxRecoveryGainPp, 3)}%p, 적용 기준은 ${num(requiredRecoveryGainPp, 3)}%p입니다. 선정안은 최대 개선 폭의 ${num(recoveryRetainedPct, 1)}%를 확보합니다.</p>` : ""}
-    ${option ? `<p>순비용 최소안 대비 해체·처리 단계 배출(C) ${signedMeasure(stageC, 2, "tCO₂")} · 재활용으로 피한 배출(D) ${signedMeasure(stageD, 2, "tCO₂")}.</p>`
+    <p>일괄 압쇄보다 순탄소를 ${num(ENVIRONMENTAL_PLAN_MIN_CO2, 2)}tCO₂ 이상 줄이는 조합 중 추가 예산 안에서 고품질 회수량이 가장 큰 안을 고릅니다.</p>
+    <p>추가 비용 상한은 기준 순비용 규모의 ${num(maxExtraPct, 2)}%${maxExtraWon == null ? "" : ` (${num(maxExtraWon)}원)`}입니다.${option ? ` 탄소·회수량·비용 조건을 충족한 조합은 ${num(affordableCount)}개입니다.` : ""}</p>
+    ${option ? `<p>일괄 압쇄 대비 해체·처리 단계 배출(C) ${signedMeasure(stageC, 2, "tCO₂")} · 재활용으로 피한 배출(D) ${signedMeasure(stageD, 2, "tCO₂")}.</p>`
       : `<p>${esc(environmentalStatus(d.environmental))}${nearest ? ` 탄소 감축과 회수율 유지를 함께 달성하는 최소 추가 비용은 ${num(nearest.deltas.extraWon)}원입니다.` : ""}</p>`}
     ${assessment ? `<p><strong>조건 표본 ${num(assessment.n)}개 중 ${num(assessment.satisfiedCount)}개 (${num(assessment.share * 100, 1)}%)</strong>에서 선정한 조합이 탄소 감축, 회수율 유지, 추가 비용 상한을 충족했습니다.${assessment.additionalCost ? ` 비교 가능한 표본의 추가 비용 P10~P90은 ${won(assessment.additionalCost.p10)} ~ ${won(assessment.additionalCost.p90)}입니다.` : ""}</p>
     <p class="caption muted">단가·노무 품·회수율을 조사 범위에서 바꾸고 두 안에 같은 조건을 적용했습니다. 표본 비율은 모형의 민감도를 보여줍니다. 재활용 자재가 신재 생산을 대체하는 효과까지 계산하며, 운영 기간의 비용·탄소는 별도입니다.</p>` : ""}
@@ -1594,7 +1593,6 @@ function environmentalBasis(d, assessment) {
 }
 
 function resultCards(d, selection) {
-  const reference = d.recommendations.cost.result;
   const focus = key => `data-act="result-focus" data-v="${key}" aria-pressed="${key === selection}" aria-controls="selected-result"`;
   return `<section class="result-alternatives" aria-labelledby="alternative-heading">
     <h2 id="alternative-heading">우선순위별 대안</h2>
@@ -1609,9 +1607,10 @@ function resultCards(d, selection) {
         if (!result) return `<button type="button" class="result-card" ${focus(key)}>
           <span class="result-card-title"><span>${esc(label)}</span><span aria-hidden="true">↗</span></span><span class="result-card-plan">조건 충족안 없음</span>
         </button>`;
+        const reference = key === "recovery" ? d.environmental.reference.result : d.recommendations.cost.result;
         const planName = key === "manual" ? (d.manualPlan.structureByElement ? "IFC 부재별 공법 배치"
           : d.manualPlan.structureBySegment ? "직접 지정한 층별 공법" : planLabel(d.manualPlan)) : resultOption(d, key).label;
-        const abatement = key === "environmental" ? d.environmental.deltas.abatementCostPerTon : null;
+        const abatement = key === "recovery" ? d.environmental.deltas.abatementCostPerTon : null;
         const aiBadge = key === "ai" ? `<span class="ai-badge ${aiRun.pick?.source === "ai" ? "is-ai" : ""}">${aiRun.pick?.source === "ai" ? esc(PROVIDERS[aiRun.pick.provider] ?? "AI") : "규칙 기반"}</span>` : "";
         return `<button type="button" class="result-card${key === "ai" ? " result-card-ai" : ""}" ${focus(key)}>
           <span class="result-card-title"><span>${esc(label)} ${aiBadge}</span><span aria-hidden="true">↗</span></span>
@@ -1674,7 +1673,7 @@ function resultBasis(d, selection, verdict, description) {
   return `<section class="card workspace-panel result-basis" aria-labelledby="result-basis-title">
     <h2 id="result-basis-title">계산 조건과 근거</h2>
     <label class="environmental-budget">환경·회수 절충 후보 추가 비용 상한 (%) <input class="input sm" id="environmental-budget" type="number" min="0" max="100" step="any" value="${d.environmental.maxExtraPct}"></label>
-    <p class="caption muted">카드의 비용·공기·순탄소·회수율 차이는 순비용 최소안 대비입니다.</p>
+    <p class="caption muted">환경 대안의 비용·공기·순탄소·회수율 차이는 일괄 압쇄 대비입니다.</p>
     <p class="caption muted"><strong>층별 공법 탐색</strong> · ${esc(floorSearchNote(d.floorSearch))}</p>
     ${description ? `<p class="caption muted">${esc(description)}</p>` : ""}
     ${verdict ? `<p class="caption muted">${verdictBadge(verdict)} ${verdictNote(verdict)} <button class="btn-link" data-tab="evidence">분석 근거 보기 ↗</button></p>` : ""}
@@ -1705,7 +1704,7 @@ function auditPanel(d, selection) {
         co2: result.carbon.net, delta: result.total - alternatives.crush.total };
     }) ?? [];
     const compared = addFloorOptions(alternatives, repriced, state.p);
-    if (selection === "environmental") return environmentalPlan(compared.candidates, state.environmentalBudgetPct).option;
+    if (selection === "recovery" || selection === "environmental") return environmentalPlan(compared.candidates, state.environmentalBudgetPct, compared.baseline).option;
     return compared.best;
   };
   const scopeBest = choice({ ...q, sortScope: otherScope });
@@ -1743,7 +1742,7 @@ function optimizeTab(d) {
         <p><button class="btn btn-ai" data-tab="ai">${AI_SPARK}AI 추천 공법 받기 ↗</button></p>
       </section>${resultBasis(d, selection, null, "")}`;
   }
-  if (selection === "environmental" && !d.environmental.option) {
+  if (["recovery", "environmental"].includes(selection) && !d.environmental.option) {
     return `${heading}${ifcBasisNotice(d)}${resultCards(d, selection)}${resultChart(d, selection)}
       <section class="hero" id="selected-result" aria-label="환경·회수 절충안 결과">
         <div class="hero-main"><div class="hero-k">환경·회수 절충안</div><p><strong>조건 충족안 없음</strong></p></div>
@@ -1753,7 +1752,7 @@ function optimizeTab(d) {
   const { best, crush, all, available } = plans;
   const manual = d.manualResult;
   const isManual = selection === "manual";
-  const isEnvironmental = selection === "environmental";
+  const isEnvironmental = selection === "environmental" || selection === "recovery";
   const selectedOption = resultOption(d, selection) ?? best;
   const detailPlan = isManual ? d.manualPlan : selectedOption.plan;
   const detailResult = isManual ? manual : selectedOption.result;
@@ -1802,7 +1801,7 @@ function optimizeTab(d) {
     + (!isEnvironmental && full && !top.includes(full) ? `<tr class="muted"><td>—</td><td>전면 분별해체</td><td class="r mono">${won(full.delta)}</td><td class="r mono">${pct(full.rate)}</td><td class="r mono">${tco2(crush.carbon.net - full.co2)}t</td><td class="r mono">${workdayLabel(d, full.days)}</td></tr>` : "")
     + (isEnvironmental || top.includes(plans.baseline) ? "" : `<tr class="muted"><td>—</td><td>${esc(plans.baseline.label)} (기준)</td><td class="r mono">0</td><td class="r mono">${pct(crush.recovery.rate)}</td><td class="r mono">0t</td><td class="r mono">${workdayLabel(d, crush.days)}</td></tr>`);
   const metric = (label, value, unit = "", note = "") => `<div><span>${label}</span><b>${value}${unit ? `<small>${unit}</small>` : ""}</b>${note ? `<small class="hero-stat-detail">${note}</small>` : ""}</div>`;
-  const reference = d.recommendations.cost.result;
+  const reference = isEnvironmental ? d.environmental.reference.result : d.recommendations.cost.result;
   const ecoDeltas = isEnvironmental ? d.environmental.deltas : null;
   const verdict = isManual || isEnvironmental || selection === "ai" ? null : recommendationVerdict(d);
   const shareOf = q.structureShares;
@@ -1819,7 +1818,7 @@ function optimizeTab(d) {
         ${selection === "ai" && aiRun.pick?.reason ? `<p class="ai-pick-reason"><b>${esc(selectedOption.label)}</b> · ${esc(aiRun.pick.reason)} <button class="btn-link" data-tab="ai">AI 판단 근거 보기 ↗</button></p>` : ""}
       </div>
       <div class="hero-stats">
-        ${metric(isEnvironmental ? "추가 순비용" : "순비용 차이", won(detailResult.total - reference.total), "", isEnvironmental ? "순비용 최소안 대비" : "")}
+        ${metric(isEnvironmental ? "추가 순비용" : "순비용 차이", won(detailResult.total - reference.total), "", isEnvironmental ? "일괄 압쇄 대비" : "")}
         ${metric("고품질 회수율", num(detailResult.recovery.rate * 100, isEnvironmental ? 2 : 1), "%", ecoDeltas ? `회수율 차이 ${signedMeasure(ecoDeltas.recoveryGainPp, 2, "%p")}` : "")}
         ${metric("예상 공기", d.ifcInputBasis?.materialsOnly ? "미산정" : num(detailResult.days, 1), d.ifcInputBasis?.materialsOnly ? "" : "일",
           ecoDeltas && !d.ifcInputBasis?.materialsOnly ? `작업일 차이 ${workdayLabel(d, ecoDeltas.extraDays, { digits: 2, difference: true })}` : "")}
@@ -1852,7 +1851,7 @@ function optimizeTab(d) {
     </div>
     <section class="card workspace-panel compare-rank"><h2>상위 조합</h2>
       <div class="table-wrap"><table class="tbl"><thead><tr><th>순위</th><th>조합</th><th class="r">${isEnvironmental ? "추가 순비용" : "압쇄 대비"}</th><th class="r">고품질 회수율</th><th class="r">탄소 감축</th>${isEnvironmental ? '<th class="r">감축 1t당 비용</th>' : ""}<th class="r">${isEnvironmental ? "작업일 차이" : "공기"}</th></tr></thead><tbody>${rankRows}</tbody></table></div>
-      <p class="caption muted">${isEnvironmental ? "조건을 충족한 조합을 감축 1t당 비용이 낮은 순서로 표시합니다. 차이의 기준은 순비용 최소안입니다." : `순위 기준은 ${esc(objective)}입니다.`} 고품질 회수율 = (매각 금속 + 분리 반출 자재 + 순수 폐콘크리트) ÷ 발생량. 전도·발파 공법 단가, 절단면적·인양 물량, 설비 회수 ${num(p.sel_service_pd_per_t, 2)}인·일/t, 금속 선별 ${num(p.sel_metal_pd_per_t, 3)}인·일/t은 비교용 가정입니다.</p>
+      <p class="caption muted">${isEnvironmental ? "조건을 충족한 조합을 고품질 회수량이 큰 순서로 표시합니다. 차이의 기준은 일괄 압쇄입니다." : `순위 기준은 ${esc(objective)}입니다.`} 고품질 회수율 = (매각 금속 + 분리 반출 자재 + 순수 폐콘크리트) ÷ 발생량. 전도·발파 공법 단가, 절단면적·인양 물량, 설비 회수 ${num(p.sel_service_pd_per_t, 2)}인·일/t, 금속 선별 ${num(p.sel_metal_pd_per_t, 3)}인·일/t은 비교용 가정입니다.</p>
     </section>
     ${resultBasis(d, selection, verdict, sentence)}`;
 }
@@ -2037,7 +2036,7 @@ function treeFeatures(data) {
 function ensureTreeModels() {
   if (treeData.status !== "idle") return;
   treeData.status = "loading";
-  json("insight-dataset.json?v=haul-c2-20261209").then(data => {
+  json("insight-dataset.json?v=partial-budget-20261213-haul-c2-20261209").then(data => {
     const rows = data.rows.map(row => ({ ...row, ...Object.fromEntries(TREE_TARGETS.map(t => [t.key, t.of(row)])) }));
     const features = treeFeatures(data);
     const models = TREE_TARGETS.map(target => ({ target, tree: trainTree(rows, features, target.key, TREE_OPTS),
@@ -2108,7 +2107,7 @@ function insightEnvironmentalSummary(d) {
   return `<section class="ins-hero" id="insight-environmental" aria-labelledby="insight-environmental-title">
     <div class="ins-hero-k">${esc(state.source === "ifc" ? state.fileName : state.usage)}</div>
     <h2 id="insight-environmental-title">환경 대안에 드는 비용과 얻는 효과</h2>
-    ${option ? `<p class="ins-plan-basis"><span>순비용 최소안 <b>${esc(reference.label)}</b></span>
+    ${option ? `<p class="ins-plan-basis"><span>기준 <b>${esc(reference.label)}</b></span>
       <span>${names[kind]} <b>${esc(option.label)}</b></span></p>` : `<p class="ins-plan-basis">${esc(environmentalStatus(d.environmental))}</p>`}
     <label class="ins-price" for="insight-carbon-price">평가 탄소 가격 (원/tCO₂)
       <input class="input sm" id="insight-carbon-price" type="number" min="0" step="1" value="${price}">
@@ -2406,7 +2405,7 @@ async function startAi(d) {
   clearInterval(aiTicker);
   aiTicker = setInterval(aiProgressPaint, 200);
   const rulePick = reason => ctx.pick && { label: ctx.pick.option.label, option: ctx.pick.option, source: "rule", reason };
-  const RULE_REASON = `환경·회수 절충 규칙(순비용 최소안 대비 추가 비용 ${num(state.environmentalBudgetPct)}% 안에서 탄소를 줄이고 회수율을 지키는 조합)으로 고른 후보입니다.`;
+  const RULE_REASON = `환경·회수 절충 규칙(일괄 압쇄 대비 추가 비용 ${num(state.environmentalBudgetPct)}% 안에서 탄소를 줄이며 회수량이 가장 큰 조합)으로 고른 후보입니다.`;
   const alive = () => aiRun.key === key && aiRun.ctx === ctx;
   const add = (id, title) => { const step = { id, title, status: "run" }; aiRun.steps.push(step); aiPaint(); return step; };
   const done = step => { step.status = "done"; aiPaint(); };
@@ -3092,7 +3091,6 @@ function summary(d) {
     crush_days: workdays(crush.days), selective_days: workdays(selective.days), delta_days: workdays(deltaDays),
     environmental_alternative: {
       max_extra_pct: d.environmental.maxExtraPct, max_extra_won: d.environmental.maxExtraWon,
-      recovery_retention_floor_pct: ENVIRONMENTAL_PLAN_RECOVERY_RETENTION * 100,
       max_recovery_gain_pp: d.environmental.maxRecoveryGainPp, required_recovery_gain_pp: d.environmental.requiredRecoveryGainPp,
       recovery_retained_pct: d.environmental.recoveryRetainedPct,
       reference_plan: d.environmental.reference?.plan ?? null, plan: d.environmental.option?.plan ?? null,
@@ -4281,7 +4279,7 @@ document.addEventListener("change", async (e) => {
     return render();
   }
   if (t.id === "environmental-budget") {
-    const pct = t.value === "" ? ENVIRONMENTAL_PLAN_DEFAULT_MAX_EXTRA_PCT : Number(t.value);
+    const pct = t.value === "" ? 1 : Number(t.value);
     if (Number.isFinite(pct) && pct >= 0 && pct <= 100) state.environmentalBudgetPct = pct;
     return render();
   }

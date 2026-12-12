@@ -13,7 +13,7 @@ import { identifyIfcServices, ifcServiceInventory, serviceSalvage } from "./serv
 import { concreteCutCandidates } from "./concrete-cut.js?v=equipment-compare-20261123";
 import { concreteCutInput, cutProjectFields } from "./cut-controls.js?v=concrete-cut-20261123";
 import { uploadedPlanCase } from "./ifc-plan-links.js?v=ifc-plan-alternatives-20261207";
-import { environmentalPlan, ENVIRONMENTAL_PLAN_DEFAULT_MAX_EXTRA_PCT } from "./environmental-plan.js?v=abatement-efficiency-20261207";
+import { environmentalPlan } from "./environmental-plan.js?v=partial-budget-20261213";
 import { searchFloorPlans } from "./floor-plan-search.js?v=ifc-assigned-input-20261207";
 import { applyIfcInputBasis } from "./ifc-input-basis.js?v=ifc-assigned-input-20261207";
 import { priceAssignedPlan } from "./ifc-assigned-plan.js?v=ifc-assigned-input-20261207";
@@ -347,7 +347,7 @@ export function derive(state, { rates, defaults, sampleCases = [] }) {
   const { plans, recommendations, floorSearch, groupBest } = steelNotice || comparisonLimit
     ? { plans: null, recommendations: null, floorSearch: null, groupBest: null } : projectRecommendations(q, floorSegments, state);
   if (floorSearch?.pricingSegments.length) q.structureSegments = floorSearch.pricingSegments;
-  const environmental = plans ? environmentalPlan(plans.candidates, state.environmentalBudgetPct) : null;
+  const environmental = plans ? environmentalPlan(plans.candidates, state.environmentalBudgetPct, plans.baseline) : null;
   const selection = state.manualPlan ?? (plans && ifcInput ? { ...plans.baseline.plan, structureByElement: ifcInput.assignments } : null);
   const manualPlan = plans && normalizeManualPlan(plans, structureSegments, selection);
   const manualResult = plans && priceManualPlan(plans, q, structureSegments, manualPlan, classified, state.p);
@@ -447,7 +447,7 @@ export function computeModel(model, inputs = {}, { rates, defaults, p = {}, samp
       : model.gross ?? {};
   const state = {
     source: "ifc", model, elements: model.elements, fileName: model.name ?? "", overrides: {}, caseId: "",
-    manualPlan: null, objective: "cost", environmentalBudgetPct: ENVIRONMENTAL_PLAN_DEFAULT_MAX_EXTRA_PCT,
+    manualPlan: null, objective: "cost", environmentalBudgetPct: 1,
     sortScope: "raw", blastAllowed: false, concreteCase: concreteCaseFor(),
     p: { ...defaults, ...p },
     ...Object.fromEntries(caseFields.map((key) => [key, undefined])),

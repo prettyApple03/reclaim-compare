@@ -51,10 +51,10 @@ export function qualifiesEnvironmentalPlan(deltas, maxExtraWon, requiredGainPp =
     && deltas.extraWon <= maxExtraWon + budgetEpsilon;
 }
 
-export function environmentalPlan(candidates, maxExtraPct = ENVIRONMENTAL_PLAN_DEFAULT_MAX_EXTRA_PCT) {
+export function environmentalPlan(candidates, maxExtraPct = ENVIRONMENTAL_PLAN_DEFAULT_MAX_EXTRA_PCT, crushBaseline) {
   const options = candidates.filter(option => option.recommendable !== false && Number.isFinite(option.total));
   // 순비용 최소 카드와 같은 후보를 사용한다. 같은 비용이면 기존 후보 순서를 따른다.
-  const reference = options.reduce((best, option) => !best || option.total < best.total ? option : best, null);
+  const reference = crushBaseline ?? options.reduce((best, option) => !best || option.total < best.total ? option : best, null);
   const allowance = reference ? environmentalPlanBudget(reference, maxExtraPct) : null;
   const result = { reference, option: null, maxExtraPct: budgetPct(maxExtraPct), maxExtraWon: allowance,
     reason: null, affordableCount: 0, eligibleCount: 0, maxRecoveryGainPp: null, requiredRecoveryGainPp: null,
@@ -67,12 +67,15 @@ export function environmentalPlan(candidates, maxExtraPct = ENVIRONMENTAL_PLAN_D
     .filter(({ deltas }) => reducesCarbon(deltas.co2Saved));
   const comparable = improving.filter(({ deltas }) => deltas.comparable);
   if (!comparable.length) return { ...result, reason: improving.length ? "unpriced_candidates" : "no_carbon_gain" };
-  const preserving = comparable.filter(({ deltas }) => preservesRecovery(deltas));
+  const addsRecovery = ({ option, deltas }) => crushBaseline
+    ? option.tons - reference.tons > 0.00001
+    : preservesRecovery(deltas);
+  const preserving = comparable.filter(addsRecovery);
   if (!preserving.length) {
-    const unresolved = improving.some(({ deltas }) => !deltas.comparable && preservesRecovery(deltas));
+    const unresolved = improving.some(({ deltas }) => !deltas.comparable && (crushBaseline ? deltas.recoveryGainPp > 0 : preservesRecovery(deltas)));
     return { ...result, reason: unresolved ? "unpriced_candidates" : "no_recovery_preserving" };
   }
-  const affordable = preserving.filter(({ deltas }) => qualifiesEnvironmentalPlan(deltas, allowance));
+  const affordable = preserving.filter(({ deltas }) => deltas.extraWon <= allowance + budgetEpsilon);
   if (!affordable.length) {
     const nearest = preserving.reduce((best, next) => {
       const byCost = next.option.total - best.option.total;
@@ -80,6 +83,14 @@ export function environmentalPlan(candidates, maxExtraPct = ENVIRONMENTAL_PLAN_D
       return (byCost || byRecovery) < 0 ? next : best;
     });
     return { ...result, reason: "over_budget", nearest };
+  }
+
+  if (crushBaseline) {
+    affordable.sort((a, b) => b.option.tons - a.option.tons || a.option.total - b.option.total);
+    const selected = affordable[0];
+    return { ...result, option: selected.option, deltas: selected.deltas,
+      affordableCount: affordable.length, eligibleCount: affordable.length,
+      ranked: affordable.map(row => row.option) };
   }
 
   // 기준안 대비 회수율 개선 폭을 사용해야 건물별 기존 회수율의 차이가 순위를 좌우하지 않는다.

@@ -92,3 +92,17 @@ test("비용 또는 공기 미확인과 처리비 누락 범위가 다른 대안
   const steel = plan(100_500_000, -105, 0.71, { result: { unpricedDisposal: [{ item: "미매각 금속", tons: 1, components: [["철강", 1]] }] } });
   assert.equal(environmentalPlanDeltas(copper, steel).comparable, false);
 });
+
+test("압쇄 대비 1% 예산 내에서 회수량을 최대화한다", () => {
+  const crush = plan(100_000_000, 50, 0.50, { tons: 50, baseline: true });
+  const cheapest = plan(98_000_000, 45, 0.51, { tons: 51 });
+  const cleaner = plan(100_500_000, 35, 0.52, { tons: 52 });
+  const selected = plan(101_000_000, 40, 0.54, { tons: 54 });
+  const overBudget = plan(101_000_001, 40, 0.55, { tons: 55 });
+  const moreCarbon = plan(100_000_000, 51, 0.60, { tons: 60 });
+  const result = environmentalPlan([crush, cheapest, cleaner, selected, overBudget, moreCarbon], 1, crush);
+  assert.equal(result.reference, crush);
+  assert.equal(result.option, selected);
+  assert.equal(result.deltas.extraWon, 1_000_000);
+  assert.equal(result.deltas.co2Saved, 10);
+});

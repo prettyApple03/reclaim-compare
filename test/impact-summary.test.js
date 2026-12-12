@@ -6,7 +6,7 @@ import { areaJob } from "../assets/js/insight-data.js";
 import { impactMetrics, carbonCause, impactLever, impactHeadline } from "../assets/js/impact-summary.js";
 
 const rates = JSON.parse(readFileSync(new URL("../assets/data/rates.json", import.meta.url)));
-const p = paramValues(rates);
+const p = { ...paramValues(rates), sm_cut_dpure: 15 };
 const q = areaJob(rates, { usage: "공동주택", area: 2400, floors: 5, site: "normal", labor: "quantity" }, p);
 const plans = planOptions(q, p);
 const near = (a, b, tol = 0.05) => assert.ok(Math.abs(a - b) <= tol, `expected ${b}, got ${a}`);

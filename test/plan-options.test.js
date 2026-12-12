@@ -46,9 +46,12 @@ test("조합: 협소 대지에서는 전도·발파를 빼고, 절단은 순수 
   assert.ok(!tight.methods.includes("topple") && !tight.methods.includes("blast"));
   const q = job();
   const structure = { wall: "cut", slab: "crush", frame: "crush" };
-  const cut = costScenario({ ...q, plan: { ...NO_PLAN, structure } }, p, "selective");
+  const cutJob = { ...q, plan: { ...NO_PLAN, structure } };
+  const cut = costScenario(cutJob, p, "selective");
   const crush = costScenario(q, p, "crush");
-  assert.ok(cut.recovery.concrete > crush.recovery.concrete);
+  assert.equal(cut.recovery.concrete, crush.recovery.concrete);
+  const improved = costScenario(cutJob, { ...p, sm_cut_dpure: 15 }, "selective");
+  assert.ok(improved.recovery.concrete > crush.recovery.concrete);
   assert.ok(cut.days > crush.days);
 });
 
