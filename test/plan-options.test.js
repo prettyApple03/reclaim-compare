@@ -116,7 +116,11 @@ test("층별 공법: 선택한 층의 물량만 조정하고 같은 공법의 �
   near(mixed.structure.tons.wall, cutTons);
   near(mixed.structure.cost, cutTons * structMethodDcost(rates, "cut", "wall", q));
   near(mixed.structure.days, (cutTons / 1000) * rates.sm_cut_ddays + rates.sm_cut_fixed_days);
-  near(mixed.carbon.method, cutTons * rates.co2_sm_cut_kgpt / 1000);
+  const cutPerTon = mixed.carbon.cutPerTon;
+  near(cutPerTon.saw, rates.cut_m2_per_t * rates.co2_wiresaw_kg_per_m2);
+  near(cutPerTon.crane, rates.co2_crane_lph * rates.hours_per_day / rates.cut_lift_t_per_day * rates.co2_diesel_kg_per_l);
+  assert.ok(cutPerTon.avoided > 0);
+  near(mixed.carbon.method, cutTons * (cutPerTon.saw + cutPerTon.crane - cutPerTon.avoided) / 1000);
   const preparation = mixed.rows.filter(row => row.item.startsWith("절단 준비"));
   assert.equal(preparation.length, 1);
   assert.equal(preparation[0].amount, rates.sm_cut_fixed);

@@ -126,6 +126,15 @@ export const LABOR_METHODS = { paper: "논문 표 3·4의 차이 품 (현장 적
 // 압쇄기로 허무는 구조체 부피(㎥): 콘크리트 + 조적
 export const crushVolume = (q) => (q.concrete_m3 || 0) + (q.masonry_m3 || 0);
 
+// 절단 배출 (kgCO2/t, 압쇄 대비). 비용과 같은 톤당 절단면적(cut_m2_per_t)을 쓴다.
+//  와이어쏘 kgCO2/㎡ × 절단면적 + 크레인 연료(ℓ/h × 하루 작업시간 ÷ 하루 인양 t × 경유 계수) − 이 건물의 압쇄 굴착기 연료(kgCO2/t).
+//  압쇄 연료는 같은 시나리오의 굴착기 가동시간 ÷ 압쇄 대상 톤수로 넣는다(없으면 0).
+export function cutCarbonPerTon(p, crushKgPerTon = 0) {
+  const saw = (p.cut_m2_per_t ?? 0) * (p.co2_wiresaw_kg_per_m2 ?? 0);
+  const crane = (p.co2_crane_lph ?? 0) * (p.hours_per_day ?? 8) / Math.max(1, p.cut_lift_t_per_day ?? 100) * (p.co2_diesel_kg_per_l ?? 0);
+  return { saw, crane, avoided: crushKgPerTon, net: saw + crane - crushKgPerTon };
+}
+
 export function concreteCut(q, mode) {
   const input = q.concreteCut?.[mode] ?? {};
   if ("area" in input) {
@@ -641,12 +650,16 @@ export function costScenario(q, p, mode) {
   const pureRoom = 1 - grades[2].share;
   const usedFixed = new Set();
   let methodCarbon = 0;
+  // 절단 톤이 대신하는 압쇄 연료: 이 시나리오의 기본 굴착기 연료 ÷ 압쇄 대상(콘크리트·철근·조적) 톤수
+  const crushedTons = t.concrete + rebar + (t.masonry || 0);
+  const crushKgPerTon = crushedTons > 0 ? baseExcavatorHours * (p.co2_excavator_lph ?? 0) * (p.co2_diesel_kg_per_l ?? 0) / crushedTons : 0;
+  const cutPerTon = cutCarbonPerTon(p, crushKgPerTon);
   for (const { group, segment, method: m, share } of structuralSelections) {
     const T = concT * share;
     if (!(T > 0)) continue;
     const label = `${segment.label ?? group.label} ${structMethodLabel(m)}`;
     structure.tons[group.key] = (structure.tons[group.key] ?? 0) + T;
-    methodCarbon += T * (p[`co2_sm_${m}_kgpt`] ?? 0) / 1000;
+    methodCarbon += T * (m === "cut" ? cutPerTon.net : p[`co2_sm_${m}_kgpt`] ?? 0) / 1000;
     const dc = structMethodDcost(p, m, group.key, q);
     equipment += dc >= 0 ? add("장비비", `${label} (압쇄 대비 추가 작업비)`, T, "t", dc)
       : add("장비비", `${label} (압쇄 대비 절감)`, T, "t", -dc, -1);
@@ -687,8 +700,16 @@ export function costScenario(q, p, mode) {
   // 탄소 (tCO2e, 시연용 추정): 장비 연료 + 구조체 공법 차이 + 혼합잔재 처리 + 운반 − 재활용으로 피한 1차 생산
   const k = (key, fallback = 0) => p[key] ?? fallback;
   const ops = excavatorHours * k("co2_excavator_lph") * k("co2_diesel_kg_per_l") / 1000;
-  const method = methodCarbon;
-  const residue = (mix?.tons ?? 0) * k("co2_mixed_residue");
+  // 확인된 절단면(IFC·현장 입력)은 굴착기 차감 시간만큼 연료가 줄어드므로, 절단 장비 배출도 같이 더한다.
+  const confirmedCutArea = !materialsOnly && cut.ready && cut.active && cut.area > 0 ? cut.area : 0;
+  const cutSaw = confirmedCutArea * k("co2_wiresaw_kg_per_m2") / 1000;
+  const method = methodCarbon + cutSaw;
+  // 혼합잔재: 잔재 속 합성수지는 소각 시 화석 CO2가 나오므로 따로 센다(분리 반출한 합성수지는 물질 재활용 가정).
+  // 나머지(불연성·목재·미확인)는 혼합 건설폐기물 평균 계수를 쓴다. 목재 매립 메탄은 범위 밖.
+  const residueResinTons = Math.min(mix?.tons ?? 0, Math.max(0, (t.resin || 0) - (split.resin || 0)));
+  const residueFactorTons = Math.max(0, (mix?.tons ?? 0) - residueResinTons);
+  const residueResin = residueResinTons * k("co2_resin_residue");
+  const residue = residueFactorTons * k("co2_mixed_residue") + residueResin;
   // C2 운반: 처리비를 내고 반출하는 톤수 × 거리 × 배출계수 (매각 자재는 인수자가 가져가므로 제외)
   const haulBasis = haulCarbonBasis(q, p);
   const haul = materialsOnly ? 0 : haulTons * haulBasis.distanceKm * haulBasis.kgPerTonKm / 1000;
@@ -699,8 +720,8 @@ export function costScenario(q, p, mode) {
     concrete: pureConcrete * k("co2_pure_concrete"),
   };
   const creditTotal = credit.steel + credit.aluminum + credit.copper + credit.concrete;
-  const carbon = { ops, method, residue, haul, haulKm: haulBasis.distanceKm, haulBasis: haulBasis.basis, credit, creditTotal,
-    emitted: ops + method + residue + haul, net: ops + method + residue + haul - creditTotal, residueTons: mix?.tons ?? 0, haulTons };
+  const carbon = { ops, method, cutSaw, cutPerTon, residue, haul, haulKm: haulBasis.distanceKm, haulBasis: haulBasis.basis, credit, creditTotal,
+    emitted: ops + method + residue + haul, net: ops + method + residue + haul - creditTotal, residueTons: mix?.tons ?? 0, residueFactorTons, residueResinTons, residueResin, haulTons };
   return { mode, plan, structure, carbon, recovery, scrap, labor, equipment, disposal, transport, transportQuote, haulTons, revenue, indirect, days, unpricedDisposal, equipmentCrewDays, excavatorHours, schedule: sched, cut: { ...cut, avoidedHoursApplied, daysApplied }, crews: crew, mixed: mix, finishRoutes, split, sold, embeddedRebar, concreteIntake: t.concrete + embeddedRebar + finishCarryover, concreteGrades: grades, unsoldMetal, services, cableResidue, issues, total: labor + equipment + disposal + transport + indirect - revenue, rows: rows.filter((r) => r.qty > 0) };
 }
 

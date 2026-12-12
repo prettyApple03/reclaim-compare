@@ -1,7 +1,7 @@
 // 계산 흐름: 화면 상태(입력값) → 분류 → 물량 → 부재별 공법 조합 비교. 화면(app.js)과 서버(nijja Worker)가 같이 쓴다.
 // DOM·fetch·localStorage를 쓰지 않는다. state는 app.js의 상태와 같은 모양의 보통 객체면 된다.
 // 계산 방식을 바꿀 때는 이 파일(과 scenario.js·classify.js 등 엔진 모듈)을 고치면 화면과 서버 결과가 함께 바뀐다.
-import { PLAN_GROUPS, STRUCT_GROUPS, FLOOR_STRUCT_METHODS, OBJECTIVES, structureShares, planOptions, planScore, compareScoredPlans, compareCarbonPlans, costScenario, concreteCut, steelDismantling, compare, quantitiesFromArea, CONCRETE_CASES, PRESS_FINISH_BASELINE, workScheduleIssues, streamTons } from "./scenario.js?v=haul-c2-20261209";
+import { PLAN_GROUPS, STRUCT_GROUPS, FLOOR_STRUCT_METHODS, OBJECTIVES, structureShares, planOptions, planScore, compareScoredPlans, compareCarbonPlans, costScenario, concreteCut, steelDismantling, compare, quantitiesFromArea, CONCRETE_CASES, PRESS_FINISH_BASELINE, workScheduleIssues, streamTons } from "./scenario.js?v=env-precision-20261212";
 import { SCOPES, calibrateStructure } from "./calibration.js?v=ifc-assigned-input-20261207";
 import { applyAreaMaterialQuantities } from "./insight-data.js?v=ifc-assigned-input-20261207";
 import { classify, quantitiesFromElements, connectFinishTakeoff, supplement, isStructuralSteelPart, isOpenSteelFrame, elementResults, reconcileElementResults } from "./classify.js?v=ifc-assigned-input-20261207";

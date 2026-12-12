@@ -1,5 +1,5 @@
 // 화면과 상태. 계산은 scenario.js / sensitivity.js / classify.js가 한다.
-import { SORT_SCOPES, PLAN_GROUPS, STRUCT_GROUPS, STRUCT_METHODS, FLOOR_STRUCT_METHODS, OBJECTIVES, structMethodLabel, structMethodAllowed, structureShares, planOptions, planLabel, planScore, compareScoredPlans, compareCarbonPlans, selectiveEquipmentHoursPerDay, costScenario, evaluatePlanOption, concreteCut, steelDismantling, compare, paramValues, quantitiesFromArea, paperMode, schedule, methodScheduleResearch, STREAMS, STREAM_LABEL, SEPARATED, SITES, LABOR_METHODS, EQUIPMENT, equipmentMode, selExtra, planExtra, laborWage, windowOpeningRate, CONCRETE_CASES, concreteGrades, streamTons, PRESS_FINISH_BASELINE, workScheduleIssues } from "./scenario.js?v=haul-c2-20261209";
+import { SORT_SCOPES, PLAN_GROUPS, STRUCT_GROUPS, STRUCT_METHODS, FLOOR_STRUCT_METHODS, OBJECTIVES, structMethodLabel, structMethodAllowed, structureShares, planOptions, planLabel, planScore, compareScoredPlans, compareCarbonPlans, selectiveEquipmentHoursPerDay, costScenario, evaluatePlanOption, concreteCut, steelDismantling, compare, paramValues, quantitiesFromArea, paperMode, schedule, methodScheduleResearch, STREAMS, STREAM_LABEL, SEPARATED, SITES, LABOR_METHODS, EQUIPMENT, equipmentMode, selExtra, planExtra, laborWage, windowOpeningRate, CONCRETE_CASES, concreteGrades, streamTons, PRESS_FINISH_BASELINE, workScheduleIssues } from "./scenario.js?v=env-precision-20261212";
 import { VALIDATION_SCHEMA, MIN_CASES, SCOPES, PERIOD_UNITS, BENCHMARKS, validationCases, comparableCases, calibrateStructure, benchmark } from "./calibration.js?v=ifc-assigned-input-20261207";
 import { variables, tornado, breakEven, simulate, histogram, costVerdict } from "./sensitivity.js?v=ifc-assigned-input-20261207";
 import { trainTree, predict, evaluate, rules } from "./insight.js?v=tree-20261207";
@@ -21,7 +21,7 @@ import { environmentalPlan, environmentalPlanDeltas, ENVIRONMENTAL_PLAN_DEFAULT_
 import { environmentalValue } from "./environmental-value.js?v=constrained-recovery-20261207";
 import { checkEnvironmentalPlan } from "./environmental-check.js?v=ifc-assigned-input-20261207";
 import { searchFloorPlans } from "./floor-plan-search.js?v=ifc-assigned-input-20261207";
-import { residueSavedRange } from "./residue-range.js?v=residue-ademe-20261209";
+import { residueSavedRange } from "./residue-range.js?v=env-precision-20261212";
 import { loadHaulData, sidoNames, sggNames, dongRows, sggLabel, findDong, sggDistance, locateIfcSite } from "./haul-site.js?v=haul-c2-20261209";
 import { limitedIfcResults } from "./limited-ifc-results.js?v=ifc-assigned-input-20261207";
 import { ifcScenarioView } from "./ifc-scenario-view.js?v=svg-text-20261210";
@@ -35,7 +35,7 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const json = async (f) => (await fetch(`assets/data/${f}`)).json();
 const [rates, paper, validationDoc, kalisCases, aiConfig] = await Promise.all([
-  json("rates.json?v=haul-c2-20261209"), json("paper2023_case.json"), json("plan-validation.json?v=plans12-20261210"),
+  json("rates.json?v=env-precision-20261212"), json("paper2023_case.json"), json("plan-validation.json?v=plans12-20261210"),
   json("plans/kalis/index.json?v=scope-report-20261123").then(d => d.items ?? []).catch(() => []),
   json("ai-config.json?v=ai-endpoint-20261209").catch(() => ({})),
 ]);
@@ -1925,7 +1925,7 @@ function treeFeatures(data) {
 function ensureTreeModels() {
   if (treeData.status !== "idle") return;
   treeData.status = "loading";
-  json("insight-dataset.json?v=haul-c2-20261209").then(data => {
+  json("insight-dataset.json?v=env-precision-20261212").then(data => {
     const rows = data.rows.map(row => ({ ...row, ...Object.fromEntries(TREE_TARGETS.map(t => [t.key, t.of(row)])) }));
     const features = treeFeatures(data);
     const models = TREE_TARGETS.map(target => ({ target, tree: trainTree(rows, features, target.key, TREE_OPTS),
@@ -2465,7 +2465,8 @@ function impactTab(d) {
           <tr><td colspan="4"><b>해체·처리 단계 (C1–C4 중 산정 항목)</b></td></tr>
           ${row("장비 연료 (굴착기)", cc.ops, bc.ops, -1)}
           ${row("구조체 공법 차이", cc.method, bc.method, -1)}
-          ${row("혼합잔재 처리 (매립·소각 평균)", cc.residue, bc.residue, -1)}
+          ${row("혼합잔재 처리 (합성수지 외, 매립·소각 평균)", cc.residue - (cc.residueResin ?? 0), bc.residue - (bc.residueResin ?? 0), -1)}
+          ${row("잔재 속 합성수지 소각 (화석 CO₂)", cc.residueResin ?? 0, bc.residueResin ?? 0, -1)}
           ${row(`운반 (C2 · ${num(cc.haulKm, 1)}km)`, cc.haul, bc.haul, -1)}
           ${row("소계 (C)", cc.emitted, bc.emitted, -1)}
           <tr><td colspan="4"><b>재활용 효과 (모듈 D · 시스템 경계 밖 이득, 별도 표기)</b></td></tr>
@@ -2497,7 +2498,7 @@ function impactTab(d) {
       </section>
       <section class="card">${basis}</section>
     </div>
-    <p class="caption muted">산정 항목은 대표 굴착기 연료(가동 시간 × ${num(p.co2_excavator_lph, 1)} L/h × ${num(p.co2_diesel_kg_per_l, 1)} kgCO₂/L), 구조체 공법 차이, 혼합잔재 처리(적용 계수 ${num(p.co2_mixed_residue * 1000, 1)} kgCO₂/t, ADEME 혼합 건설폐기물 폐기 단계 평균), 운반(C2: 처리비를 내고 반출하는 톤수 × ${num(crush.carbon.haulKm, 1)}km × ${num(p.co2_haul_kg_per_tkm, 3)} kgCO₂e/t·km)입니다. 운반거리는 ${crush.carbon.haulBasis === "input" ? "직접 입력한 값" : crush.carbon.haulBasis === "site" ? "현장 위치(행정동)에서 가까운 중간처리업체 3곳까지의 평균 도로거리" : `현장 위치를 고르지 않아 전국 기본값(행정동별 가까운 처리시설 3곳 평균의 인구 가중 중앙값, 범위 ${num(rates.params.haul_km_default.min, 1)}~${num(rates.params.haul_km_default.max, 1)}km)`}입니다. 매각 자재의 운반과 매립 메탄은 제외합니다. 혼합잔재 계수는 잔재 속 플라스틱 비율과 소각 비율에 따라 크게 달라지므로 ${num(rates.params.co2_mixed_residue.min * 1000, 1)}(전량 매립·장비 연료만)~${num(rates.params.co2_mixed_residue.max * 1000, 0)} kgCO₂/t 범위를 적용한 감축량을 함께 표시합니다. 재활용에 따른 1차 생산 대체 효과는 EN 15978의 모듈 D로 따로 표시합니다. 연면적당 감축량은 감축량(C + D) ÷ 연면적, 감축 1t당 비용은 일괄 압쇄 대비 순비용 차이 ÷ 감축량입니다. 참고 환산은 소나무의 연간 CO₂ 흡수량 ${num(p.co2_tree_per_year * 1000, 1)}kg/그루와 트럭 적재량 ${IMPACT_TRUCK_LOAD_TONS}t/대 기준입니다. 출처와 가정은 단가의 ‘탄소 (환경 효과)’에서 확인할 수 있습니다.</p>
+    <p class="caption muted">산정 항목은 대표 굴착기 연료(가동 시간 × ${num(p.co2_excavator_lph, 1)} L/h × ${num(p.co2_diesel_kg_per_l, 1)} kgCO₂/L), 구조체 공법 차이, 혼합잔재 처리(합성수지 외 잔재 ${num(p.co2_mixed_residue * 1000, 1)} kgCO₂/t, ADEME 혼합 건설폐기물 폐기 단계 평균 / 잔재 속 합성수지 ${num(p.co2_resin_residue * 1000, 0)} kgCO₂/t, 국내 건설폐기물 최종처분 중 소각 비율 × 플라스틱 화석 탄소), 구조체 절단은 톤당 절단면적 × 와이어쏘 ${num(p.co2_wiresaw_kg_per_m2, 1)} kgCO₂/㎡ + 인양 크레인 연료 − 대신하는 압쇄 연료, 운반(C2: 처리비를 내고 반출하는 톤수 × ${num(crush.carbon.haulKm, 1)}km × ${num(p.co2_haul_kg_per_tkm, 3)} kgCO₂e/t·km)입니다. 운반거리는 ${crush.carbon.haulBasis === "input" ? "직접 입력한 값" : crush.carbon.haulBasis === "site" ? "현장 위치(행정동)에서 가까운 중간처리업체 3곳까지의 평균 도로거리" : `현장 위치를 고르지 않아 전국 기본값(행정동별 가까운 처리시설 3곳 평균의 인구 가중 중앙값, 범위 ${num(rates.params.haul_km_default.min, 1)}~${num(rates.params.haul_km_default.max, 1)}km)`}입니다. 매각 자재의 운반과 매립 메탄은 제외하고, 분리 반출한 합성수지는 물질 재활용된다고 봅니다(소각되면 분리 효과가 사라짐). 혼합잔재 계수는 잔재 속 플라스틱 비율과 소각 비율에 따라 크게 달라지므로 ${num(rates.params.co2_mixed_residue.min * 1000, 1)}(전량 매립·장비 연료만)~${num(rates.params.co2_mixed_residue.max * 1000, 0)} kgCO₂/t 범위를 적용한 감축량을 함께 표시합니다. 재활용에 따른 1차 생산 대체 효과는 EN 15978의 모듈 D로 따로 표시합니다. 연면적당 감축량은 감축량(C + D) ÷ 연면적, 감축 1t당 비용은 일괄 압쇄 대비 순비용 차이 ÷ 감축량입니다. 참고 환산은 소나무의 연간 CO₂ 흡수량 ${num(p.co2_tree_per_year * 1000, 1)}kg/그루와 트럭 적재량 ${IMPACT_TRUCK_LOAD_TONS}t/대 기준입니다. 출처와 가정은 단가의 ‘탄소 (환경 효과)’에서 확인할 수 있습니다.</p>
     </details></div>`;
 }
 

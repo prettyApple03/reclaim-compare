@@ -1,4 +1,4 @@
-import { FLOOR_STRUCT_METHODS, PLAN_GROUPS, costScenario } from "./scenario.js?v=haul-c2-20261209";
+import { FLOOR_STRUCT_METHODS, PLAN_GROUPS, costScenario } from "./scenario.js?v=env-precision-20261212";
 
 const STRUCTURE_GROUPS = new Map([
   ["wall", "wall"], ["slab", "slab"], ["roof", "slab"],

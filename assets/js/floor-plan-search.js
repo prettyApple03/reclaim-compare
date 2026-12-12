@@ -1,7 +1,7 @@
 import {
   FLOOR_STRUCT_METHODS, NO_PLAN, STRUCT_GROUPS, costScenario, planLabel, structMethodAllowed,
   structMethodFitsGroup, structMethodLabel, structMethodRecommendable, structureShares,
-} from "./scenario.js?v=haul-c2-20261209";
+} from "./scenario.js?v=env-precision-20261212";
 
 export const FLOOR_PLAN_EVALUATION_LIMIT = 768;
 

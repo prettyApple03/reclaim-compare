@@ -4,7 +4,9 @@
 // 계수를 factor로 바꿨을 때 일괄 압쇄 대비 감축량 (tCO2, 양수 = 감축)
 export function savedAtResidueFactor(crush, result, factor, current) {
   const saved = crush.carbon.net - result.carbon.net;
-  const avoidedTons = crush.carbon.residueTons - result.carbon.residueTons;
+  // 계수가 곱해지는 톤수(잔재 속 합성수지 제외)만 차이를 낸다.
+  const tons = (r) => r.carbon.residueFactorTons ?? r.carbon.residueTons;
+  const avoidedTons = tons(crush) - tons(result);
   return saved + avoidedTons * (factor - current);
 }
 
