@@ -2542,8 +2542,11 @@ function impactLeverText(d, key, plan, result, crush) {
   if (lever) {
     const m = impactMetrics(crush, lever.option.result);
     const cost = `순비용 ${signedMeasure(impactCostShare(crush, lever.option.result) * 100, 0, "%")}`;
+    const sameAsCrush = Math.abs(lever.option.result.total - crush.total) < 1 && Math.abs(m.carbon.change) < 0.005 && Math.abs(m.residue.diff) < 0.05;
+    if (lever.kind === "structure" && sameAsCrush) return { lead: "구조체를 압쇄로 두면", text: "일괄 압쇄와 같아집니다", change: 0, same: true };
     if (lever.kind === "structure") return { lead: "구조체를 압쇄로 두면", text: `탄소 ${signedMeasure(m.carbon.change, 1, " t")}, ${cost}`, change: m.carbon.change };
-    return { lead: "내장 마감재까지 분리하면", text: `혼합폐기물 ${signedMeasure(m.residue.share * 100, 0, "%")}, 탄소 ${signedMeasure(m.carbon.change, 1, " t")}, ${cost}`, change: m.carbon.change, waste: m.residue.share };
+    // 분리할 내장 마감재가 모델에 없으면(혼합폐기물 변화 없음) 제안하지 않는다.
+    if (Math.abs(m.residue.diff) >= 0.05) return { lead: "내장 마감재까지 분리하면", text: `혼합폐기물 ${signedMeasure(m.residue.share * 100, 0, "%")}, 탄소 ${signedMeasure(m.carbon.change, 1, " t")}, ${cost}`, change: m.carbon.change, waste: m.residue.share };
   }
   // 금속 재활용 이득이 감축의 대부분이면 압쇄 현장 고철 회수율 가정이 결과를 좌우한다.
   const steelGain = result.carbon.credit.steel - crush.carbon.credit.steel;
@@ -2590,7 +2593,7 @@ function impactCards(d, alternatives, active, frame) {
         <span>${esc(c.sub)}</span>
       </span>
       <span class="impact-chips">
-        ${impactChip("혼합폐기물", arrowPct(m.residue.share * 100), m.residue.share <= -0.005)}
+        ${impactChip("혼합폐기물", m.residue.from < 0.5 ? "모델에 없음" : arrowPct(m.residue.share * 100), m.residue.share <= -0.005)}
         ${impactChip("고품질 회수율", arrowPct(m.recovery.diffPp, 1, "%p"), m.recovery.diffPp >= 0.05)}
         ${impactChip("탄소", arrowPct(carbonPct), m.carbon.change <= -0.005 && carbonPct <= -0.5)}
         ${impactChip("순비용", arrowPct(costShare * 100), costShare <= -0.005)}
@@ -2599,7 +2602,10 @@ function impactCards(d, alternatives, active, frame) {
       ${lever ? `<span class="impact-lever"><b>바꾸면</b> · ${esc(lever.lead)} ${esc(lever.text)}</span>` : ""}
     </label>`;
   }).join("");
-  return `<div class="impact-scenarios" role="group" aria-label="환경 효과 조합 선택" style="--impact-cols:${Math.max(1, cards.length)}">${html}</div>`;
+  const t = streamTons(d.q, state.p).t;
+  const noFinish = state.source === "ifc" && !d.q.supplemented && (t.wood || 0) + (t.resin || 0) < 0.1;
+  const note = noFinish ? `<p class="impact-note">이 IFC에는 내장 마감재(목재·합성수지) 물량이 없어, 분리해서 혼합폐기물을 줄일 대상이 없습니다. 그래서 모든 조합의 혼합폐기물 변화가 0%입니다. 내장 마감재 분리 효과를 보려면 <button type="button" class="btn-link" data-tab="model">건물·부재 탭 ↗</button>에서 '모델에 없는 내장재 · 원단위로 보충한다'를 켜세요(${esc(state.usage)} 원단위: 목재 ${num(rates.wasteUnits[state.usage]?.wood * 1000, 1)}·합성수지 ${num(rates.wasteUnits[state.usage]?.resin * 1000, 1)}·혼합 ${num(rates.wasteUnits[state.usage]?.mixed * 1000, 1)} kg/㎡).</p>` : "";
+  return `<div class="impact-scenarios" role="group" aria-label="환경 효과 조합 선택" style="--impact-cols:${Math.max(1, cards.length)}">${html}</div>${note}`;
 }
 
 // 발표용 결론 한 문장: 내가 고른 공법(일괄 압쇄가 아니면), 아니면 지금 선택한 카드 기준.
@@ -2621,7 +2627,7 @@ function impactConclusion(d, alternatives, active, frame) {
   const carbon = c.direction === 0 ? "탄소는 거의 그대로입니다" : `탄소는 ${why}<b${c.direction < 0 ? ' class="is-good"' : ""}>${esc(c.phrase ?? c.value)}</b>입니다`;
   const lever = plan ? impactLeverText(d, pick.key, plan, pick.result, crush) : null;
   const flips = lever && Math.sign(lever.change) !== Math.sign(m.carbon.change) && Math.abs(lever.change) >= 0.005;
-  const tail = !lever ? "" : flips ? ` ${esc(lever.lead)} 탄소가 <b class="is-good">${lever.change < 0 ? "감축" : "증가"}</b>으로 돌아섭니다(${esc(lever.text)}).`
+  const tail = !lever ? "" : lever.same ? ` ${esc(lever.lead)} ${esc(lever.text)}.` : flips ? ` ${esc(lever.lead)} 탄소가 <b class="is-good">${lever.change < 0 ? "감축" : "증가"}</b>으로 돌아섭니다(${esc(lever.text)}).`
     : ` ${esc(lever.lead)} ${esc(lever.text)}입니다.`;
   const subject = pick.key === "manual" ? "내가 고른 공법은" : `${esc(pick.label)} 조합(${esc(resultOption(d, pick.key)?.label ?? "")})은`;
   return `<section class="impact-conclusion" aria-label="결론"><span class="impact-conclusion-tag">결론</span>

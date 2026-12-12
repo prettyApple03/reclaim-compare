@@ -679,6 +679,7 @@
 #content .impact-card-ai ul { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.7; color: var(--text-muted); }
 #content .impact-card-ai .btn { margin-top: auto; justify-content: center; min-height: 44px; }
 #content .impact-legend { margin: -4px 0 0; }
+#content .impact-note { margin: 0; padding: 10px 14px; border: 1px solid var(--workspace-rule); background: #fff8e6; font-size: 13px; line-height: 1.55; }
 @media (max-width: 1100px) { #content .impact-scenarios { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 520px) { #content .impact-view .impact-scenarios { grid-template-columns: minmax(0, 1fr); } }
 #content .impact-equivalences {
